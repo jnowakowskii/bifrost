@@ -3,9 +3,8 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
-#include <string_view>
 
-#include "net/udp_socket.hpp"
+#include "transfer/transfer.hpp"
 
 namespace fs = std::filesystem;
 
@@ -61,16 +60,7 @@ int main(int argc, char** argv) {
                   << " bytes)\n";
 
         try {
-            asio::io_context io;
-            bifrost::net::UDPSocket socket(io);
-            asio::ip::udp::endpoint receiver(asio::ip::make_address("127.0.0.1"), 9000);
-
-            std::string text = "hello world!";
-            std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(text.data()),
-                                           text.size());
-            std::size_t sent = socket.sendTo(bytes, receiver);
-
-            std::cout << sent << std::endl;
+            bifrost::transfer::sendFile(filepath, "127.0.0.1", 9000);
 
         } catch (const std::exception& e) {
             std::cerr << e.what() << std::endl;
@@ -85,18 +75,7 @@ int main(int argc, char** argv) {
         std::cout << "[Bifrost] Searching for room: " << receiveCode << "\n";
 
         try {
-            asio::io_context io;
-            bifrost::net::UDPSocket socket(io, 9000);
-            std::array<uint8_t, 1200> buffer{};
-            asio::ip::udp::endpoint sender;
-
-            std::cout << "waiting on port 9000" << std::endl;
-
-            std::size_t received = socket.receiveFrom(buffer, sender);
-            std::string_view message(reinterpret_cast<const char*>(buffer.data()), received);
-
-            std::cout << received << " " << sender.address().to_string() << " " << sender.port()
-                      << " " << message << std::endl;
+            bifrost::transfer::receiveFile(9000);
         } catch (const std::exception& e) {
             std::cerr << e.what() << std::endl;
             return 1;
