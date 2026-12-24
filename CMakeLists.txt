@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(CLI11 CONFIG REQUIRED)
 find_package(asio CONFIG REQUIRED)
 
-add_executable(bifrost src/main.cpp src/net/udp_socket.cpp)
+add_executable(bifrost src/main.cpp src/net/udp_socket.cpp src/transfer/transfer.cpp)
 
 target_include_directories(bifrost PRIVATE src)
 
