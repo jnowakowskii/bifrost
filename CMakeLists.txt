@@ -9,7 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(CLI11 CONFIG REQUIRED)
 find_package(asio CONFIG REQUIRED)
 
-add_executable(bifrost src/main.cpp src/net/udp_socket.cpp src/transfer/transfer.cpp)
+add_executable(bifrost src/main.cpp src/net/udp_socket.cpp src/transfer/transfer.cpp src/protocol/packet.cpp)
 
 target_include_directories(bifrost PRIVATE src)
 
