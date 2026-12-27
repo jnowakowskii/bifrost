@@ -1,5 +1,6 @@
 #include "transfer/transfer.hpp"
 #include "net/udp_socket.hpp"
+#include "protocol/packet.hpp"
 
 #include <array>
 #include <chrono>
@@ -10,6 +11,8 @@
 #include <thread>
 
 namespace bifrost::transfer {
+
+namespace prot = bifrost::protocol;
 
 void sendFile(const std::filesystem::path& filepath, const std::string& host, uint16_t port) {
     std::ifstream file(filepath, std::ios::binary);
@@ -26,11 +29,13 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
 
     std::string meta = fileName + "\n" + std::to_string(fileSize);
     std::span<const uint8_t> metaBytes(reinterpret_cast<const uint8_t*>(meta.data()), meta.size());
-    socket.sendTo(metaBytes, target);
+    auto metaPacket = prot::serialize(prot::PacketHeader{prot::PacketType::Meta, 0, 0}, metaBytes);
+    socket.sendTo(metaPacket, target);
 
     std::array<uint8_t, kChunkSize> buffer{};
     uint64_t totalSent = 0;
 
+    uint32_t seq = 0;
     while (file) {
         file.read(reinterpret_cast<char*>(buffer.data()),
                   static_cast<std::streamsize>(buffer.size()));
@@ -39,10 +44,18 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
             break;
         }
 
-        socket.sendTo(std::span<const uint8_t>(buffer.data(), bytesRead), target);
+        auto dataPacket = prot::serialize(prot::PacketHeader{prot::PacketType::Data, 0, seq},
+                                          std::span<const uint8_t>(buffer.data(), bytesRead));
+
+        socket.sendTo(dataPacket, target);
+        seq++;
+
         totalSent += bytesRead;
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
+
+    auto finish = prot::serialize(prot::PacketHeader{prot::PacketType::Fin, 0, seq});
+    socket.sendTo(finish, target);
 
     std::cout << "[Bifrost] Sent '" << fileName << "' (" << totalSent << " bytes)\n";
 }
