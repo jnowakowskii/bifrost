@@ -63,13 +63,22 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
 void receiveFile(uint16_t port) {
     asio::io_context io;
     bifrost::net::UDPSocket socket(io, port);
-    std::array<uint8_t, kChunkSize> buffer{};
+    std::array<uint8_t, prot::kMaxPacketSize> buffer{};
     asio::ip::udp::endpoint sender;
 
     std::cout << "listening on port: " << port << std::endl;
 
-    std::size_t metaLength = socket.receiveFrom(buffer, sender);
-    std::string meta(reinterpret_cast<const char*>(buffer.data()), metaLength);
+    std::string meta;
+    while (true) {
+        std::size_t received = socket.receiveFrom(buffer, sender);
+        auto packet = prot::deserialize(std::span<const uint8_t>(buffer.data(), received));
+        if (!packet || packet->header.type != prot::PacketType::Meta) {
+            continue;
+        }
+
+        meta.assign(reinterpret_cast<const char*>(packet->payload.data()), packet->payload.size());
+        break;
+    }
 
     auto separatorPos = meta.find('\n');
     if (separatorPos == std::string::npos) { // separator not found
@@ -91,10 +100,19 @@ void receiveFile(uint16_t port) {
     uint64_t totalReceived = 0;
     while (totalReceived < expectedSize) {
         std::size_t received = socket.receiveFrom(buffer, sender);
-        out.write(reinterpret_cast<const char*>(buffer.data()),
-                  static_cast<std::streamsize>(received));
+        auto packet = prot::deserialize(std::span<const uint8_t>(buffer.data(), received));
 
-        totalReceived += received;
+        if (!packet) {
+            continue;
+        }
+        if (packet->header.type == prot::PacketType::Fin) {
+            break;
+        }
+        if (packet->header.type == prot::PacketType::Data) {
+            out.write(reinterpret_cast<const char*>(packet->payload.data()),
+                      static_cast<std::streamsize>(packet->payload.size()));
+            totalReceived += packet->payload.size();
+        }
     }
     std::cout << "saved file: '" << outName << "' size: " << totalReceived << std::endl;
 }
