@@ -1,6 +1,7 @@
 #include "protocol/packet.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 namespace bifrost::protocol {
@@ -29,5 +30,37 @@ std::vector<uint8_t> serialize(const PacketHeader& header, std::span<const uint8
     return out;
 }
 
+std::optional<ParsedPacket> deserialize(std::span<const uint8_t> raw) {
+    if (raw.size() < kHeaderSize) {
+        return std::nullopt;
+    }
+    if (raw[0] != kMagic) {
+        return std::nullopt;
+    }
+
+    auto type = static_cast<PacketType>(raw[1]);
+    switch (type) {
+    case PacketType::Meta:
+    case PacketType::Data:
+    case PacketType::Ack:
+    case PacketType::Fin:
+        break;
+    default:
+        return std::nullopt;
+    }
+
+    uint16_t length =
+        static_cast<uint16_t>((static_cast<uint16_t>(raw[2]) << 8) | static_cast<uint16_t>(raw[3]));
+    if ((length > kMaxPayloadSize) || (raw.size() != (kHeaderSize + length))) {
+        return std::nullopt;
+    }
+
+    uint32_t seq = 0;
+    for (std::size_t i = 4; i < 8; i++) { // raw[4..7]
+        seq = (seq << 8) | raw[i];        // big endian
+    }
+
+    return ParsedPacket{PacketHeader{type, length, seq}, raw.subspan(kHeaderSize, length)};
+}
 
 } // namespace bifrost::protocol
