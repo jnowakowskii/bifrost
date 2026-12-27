@@ -5,6 +5,5 @@ agents/
 .vs/
 .vscode/
 *.exe
-.clang-format
 .clangd
 .cache/

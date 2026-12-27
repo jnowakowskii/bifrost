@@ -32,7 +32,7 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
     auto metaPacket = prot::serialize(prot::PacketHeader{prot::PacketType::Meta, 0, 0}, metaBytes);
     socket.sendTo(metaPacket, target);
 
-    std::array<uint8_t, kChunkSize> buffer{};
+    std::array<uint8_t, prot::kMaxPayloadSize> buffer{};
     uint64_t totalSent = 0;
 
     uint32_t seq = 0;

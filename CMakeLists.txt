@@ -13,6 +13,10 @@ add_executable(bifrost src/main.cpp src/net/udp_socket.cpp src/transfer/transfer
 
 target_include_directories(bifrost PRIVATE src)
 
+if(WIN32)
+    target_compile_definitions(bifrost PRIVATE _WIN32_WINNT=0x0A00)
+endif()
+
 target_link_libraries(bifrost PRIVATE
     CLI11::CLI11
     asio::asio
