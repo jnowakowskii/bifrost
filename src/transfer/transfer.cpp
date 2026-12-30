@@ -4,15 +4,44 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <span>
 #include <stdexcept>
-#include <thread>
 
 namespace bifrost::transfer {
 
 namespace prot = bifrost::protocol;
+
+constexpr auto kAckTimeout = std::chrono::milliseconds(200);
+constexpr int kMaxRetries = 10;
+
+
+void sendAndWaitForAck(bifrost::net::UDPSocket& socket, const asio::ip::udp::endpoint& target,
+                       std::span<const uint8_t> packet, uint32_t expectedSeq) {
+
+    std::array<uint8_t, prot::kMaxPacketSize> ackBuffer{};
+    asio::ip::udp::endpoint from;
+
+    for (int attempt = 0; attempt < kMaxRetries; attempt++) {
+        socket.sendTo(packet, target);
+        auto received = socket.receiveFromWithTimeout(ackBuffer, from, kAckTimeout);
+
+        if (!received) {
+            continue;
+        }
+
+        auto ack = prot::deserialize(std::span<const uint8_t>(
+            ackBuffer.data(), *received)); // *received to get number from optional
+        if (ack && (ack->header.type == prot::PacketType::Ack) &&
+            (ack->header.seq == expectedSeq)) {
+            return;
+        }
+    }
+
+    throw std::runtime_error("transfer timed out waiting for ack");
+}
 
 void sendFile(const std::filesystem::path& filepath, const std::string& host, uint16_t port) {
     std::ifstream file(filepath, std::ios::binary);
@@ -30,12 +59,13 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
     std::string meta = fileName + "\n" + std::to_string(fileSize);
     std::span<const uint8_t> metaBytes(reinterpret_cast<const uint8_t*>(meta.data()), meta.size());
     auto metaPacket = prot::serialize(prot::PacketHeader{prot::PacketType::Meta, 0, 0}, metaBytes);
-    socket.sendTo(metaPacket, target);
+    sendAndWaitForAck(socket, target, metaPacket, 0);
+
 
     std::array<uint8_t, prot::kMaxPayloadSize> buffer{};
     uint64_t totalSent = 0;
 
-    uint32_t seq = 0;
+    uint32_t seq = 1; // 0 belongs to meta
     while (file) {
         file.read(reinterpret_cast<char*>(buffer.data()),
                   static_cast<std::streamsize>(buffer.size()));
@@ -47,15 +77,14 @@ void sendFile(const std::filesystem::path& filepath, const std::string& host, ui
         auto dataPacket = prot::serialize(prot::PacketHeader{prot::PacketType::Data, 0, seq},
                                           std::span<const uint8_t>(buffer.data(), bytesRead));
 
-        socket.sendTo(dataPacket, target);
+        sendAndWaitForAck(socket, target, dataPacket, seq);
         seq++;
 
         totalSent += bytesRead;
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
 
     auto finish = prot::serialize(prot::PacketHeader{prot::PacketType::Fin, 0, seq});
-    socket.sendTo(finish, target);
+    sendAndWaitForAck(socket, target, finish, seq);
 
     std::cout << "[Bifrost] Sent '" << fileName << "' (" << totalSent << " bytes)\n";
 }
